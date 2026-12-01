@@ -13,19 +13,13 @@ import StepOpeningTeam from '@/components/round/StepOpeningTeam';
 import { EmptyState } from '@/components/ui/lux';
 import { callApi } from '@/lib/apiClient';
 import { pickCaptains, countCaptaincies } from '@/lib/captains';
+import { goalkeeperEarliness, fairGoalkeeperOrder } from '@/lib/goalkeeperOrder';
 
 const STEP_LABELS = ['הגדרות', 'בחירה', 'תצוגה', 'שמירה'];
 
 // The order of names inside a team IS the goalkeeper rotation (the players go
-// in goal by list order), so every way of building teams shuffles it.
-const shuffle = (arr) => {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-};
+// in goal by list order), so every way of building teams orders it fairly by
+// history — see lib/goalkeeperOrder.js.
 export default function CreateRound() {
   const [step, setStep] = useState(1);
   const [numTeams, setNumTeams] = useState(2);
@@ -61,6 +55,12 @@ export default function CreateRound() {
   });
   const captaincyCounts = React.useMemo(
     () => countCaptaincies(pastRounds),
+    [pastRounds]
+  );
+  // Where each player stood in his team's list lately (= goalkeeper order),
+  // so this round puts recent "early" players later and vice versa.
+  const gkEarliness = React.useMemo(
+    () => goalkeeperEarliness(pastRounds),
     [pastRounds]
   );
 
@@ -223,7 +223,7 @@ export default function CreateRound() {
         toast.warning('לא ניתן לקיים את כל ההוראות יחד — הכוחות חולקו בלעדיהן');
         return balanceTeams(playerIds, avoidTeams, teamCount, null);
       }
-      return idsOf(randomSplit());
+      return idsOf(randomSplit()).map((t) => fairGoalkeeperOrder(t, gkEarliness));
     }
 
     const bestSpread = Math.min(...candidates.map((c) => c.spread));
@@ -237,7 +237,7 @@ export default function CreateRound() {
     const pick = choices[Math.floor(Math.random() * choices.length)];
     // Shuffle inside each team: pinned players are placed first by
     // randomSplit, and would otherwise always go in goal first.
-    return idsOf(pick).map(shuffle);
+    return idsOf(pick).map((t) => fairGoalkeeperOrder(t, gkEarliness));
   };
 
   const handleReshufflePreview = () => {
@@ -353,7 +353,7 @@ export default function CreateRound() {
     setShowFixedModal(false);
     // Who plays in which team is fixed, but the ORDER inside each team is
     // shuffled — it must not follow the order the names were pasted in.
-    const nextTeams = matchedTeams.map((t) => shuffle(t.map((p) => p.id)));
+    const nextTeams = matchedTeams.map((t) => fairGoalkeeperOrder(t.map((p) => p.id), gkEarliness));
     setNumTeams(nextTeams.length);
     setPlayersPerTeam(Math.max(...nextTeams.map((t) => t.length)));
     setConstraints(null);
